@@ -90,12 +90,19 @@ jobs:
           path: out/*.zip
 
   mac:
-    # Les deux versions Mac sont construites l'une après l'autre sur une seule machine (Mac Intel) :
-    # les Mac de GitHub sont souvent saturés et un job sur deux n'obtenait pas de machine.
-    name: Mac (Apple Silicon + Intel)
+    # Chaque version Mac est construite sur un Mac de la même architecture : la version Apple Silicon
+    # compilée sur un Mac Intel ne démarrait pas (plantage au lancement sur Mac M5). Si la machine
+    # Apple Silicon n'est pas obtenue (GitHub saturé), relancer le job qui a échoué.
+    name: Mac ${{ matrix.label }}
     needs: check
     if: needs.check.outputs.publish == 'true'
-    runs-on: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-latest,   arch: arm64, want: arm64,  label: Apple-Silicon, name: "Apple Silicon" }
+          - { runner: macos-15-intel, arch: x64,   want: x86_64, label: Intel,         name: "Intel" }
     steps:
       - uses: actions/checkout@v4
 
@@ -103,43 +110,50 @@ jobs:
         with:
           node-version: 22
 
-      - name: Construction, signature ad hoc et zip
+      - name: Vérifier la machine
+        run: |
+          uname -m
+          [ "$(uname -m)" = "${{ matrix.want }}" ] || { echo "Machine $(uname -m) au lieu de ${{ matrix.want }}"; exit 1; }
+
+      - name: Dépendances
+        run: npm install --no-audit --no-fund
+
+      - name: Application
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --mac dir --${{ matrix.arch }} -c.asar=false -c.productName="Point Vidéo Bêta" --publish never
+
+      - name: Signature ad hoc et zip
         run: |
           set -e
           v=$(node -p "require('./package.json').version")
-          mkdir -p out
-          for arch in arm64 x64; do
-            if [ "$arch" = arm64 ]; then label=Apple-Silicon; name="Apple Silicon"; want=arm64; else label=Intel; name="Intel"; want=x86_64; fi
-            rm -rf node_modules dist pkg
-            npm_config_arch=$arch npm install --no-audit --no-fund
-            npx electron-builder --mac dir --$arch -c.asar=false -c.productName="Point Vidéo Bêta" --publish never
-            app=$(find dist -maxdepth 2 -name "*.app" -type d | head -1)
-            echo "Application : $app"
-            codesign --force --deep --sign - "$app"
-            codesign --verify --deep --strict "$app"
-            lipo -archs "$app/Contents/MacOS/"* | grep -q "$want"
-            ff=$(find "$app" -path "*ffmpeg-static/ffmpeg" -type f | head -1)
-            if [ -n "$ff" ]; then file "$ff"; lipo -archs "$ff" | grep -q "$want"; fi
-            dir="pkg/Point Video Beta $v - Mac $name"
-            mkdir -p "$dir"
-            ditto "$app" "$dir/Point Vidéo Bêta.app"
-            cp LISEZMOI.md "$dir/LISEZMOI.txt"
-            cp GUIDE-EN.md "$dir/README.txt"
-            cp LISEZMOI-BETA.md "$dir/BETA - LISEZMOI.txt"
-            cp -R streamdeck/fr "$dir/Icones Stream Deck (FR)"
-            cp -R streamdeck/en "$dir/Stream Deck icons (EN)"
-            mkdir -p "$dir/Companion"
-            cp companion-module/frenchav-pointvideo-*.tgz "$dir/Companion/"
-            cp companion-module/companion/HELP.md "$dir/Companion/LISEZMOI.txt"
-            ditto -c -k --sequesterRsrc --keepParent "$dir" "out/Point-Video-Beta-$v-Mac-$label.zip"
-          done
-          ls -la out
+          app=$(find dist -maxdepth 2 -name "*.app" -type d | head -1)
+          echo "Application : $app"
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          # Tous les modules natifs pour macOS doivent être de la bonne architecture
+          find "$app" -name "*.node" -path "*darwin*" | while read f; do lipo -archs "$f"; done
+          ! find "$app" -name "*.node" -path "*darwin*" -exec lipo -archs {} \; | grep -qv "${{ matrix.want }}"
+          # Démarrage réel de l'appli (quelques secondes) : un plantage au lancement fait échouer la construction
+          PV_LANG=fr "$app/Contents/MacOS/"* --pv-smoke-test & pid=$!
+          sleep 12
+          if kill -0 $pid 2>/dev/null; then echo "Démarrage OK"; kill $pid; sleep 2; kill -9 $pid 2>/dev/null || true; else wait $pid; echo "L'appli s'est arrêtée au démarrage (code $?)"; exit 1; fi
+          dir="pkg/Point Video Beta $v - Mac ${{ matrix.name }}"
+          mkdir -p "$dir" out
+          ditto "$app" "$dir/Point Vidéo Bêta.app"
+          cp LISEZMOI.md "$dir/LISEZMOI.txt"
+          cp GUIDE-EN.md "$dir/README.txt"
+          cp LISEZMOI-BETA.md "$dir/BETA - LISEZMOI.txt"
+          cp -R streamdeck/fr "$dir/Icones Stream Deck (FR)"
+          cp -R streamdeck/en "$dir/Stream Deck icons (EN)"
+          mkdir -p "$dir/Companion"
+          cp companion-module/frenchav-pointvideo-*.tgz "$dir/Companion/"
+          cp companion-module/companion/HELP.md "$dir/Companion/LISEZMOI.txt"
+          ditto -c -k --sequesterRsrc --keepParent "$dir" "out/Point-Video-Beta-$v-Mac-${{ matrix.label }}.zip"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: mac
+          name: mac-${{ matrix.arch }}
           path: out/*.zip
 
   release:
