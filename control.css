@@ -493,3 +493,9 @@ body.mapping .no-map { display: none !important; }
 .mapWarn { margin: 0 0 12px; padding: 10px 14px; border: 1px solid #e0a030; border-radius: 8px; background: rgba(224, 160, 48, .1); display: grid; gap: 8px; }
 .mapWarn .mw { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 14px; }
 .mapWarn .mw span { flex: 1; min-width: 240px; }
+
+/* Aperçu de la régie : jamais de son, donc pas de bouton de volume dans les commandes de la vidéo */
+#pvVideo::-webkit-media-controls-mute-button,
+#pvVideo::-webkit-media-controls-volume-slider,
+#pvVideo::-webkit-media-controls-volume-control-container,
+#pvVideo::-webkit-media-controls-volume-control-hover-background { display: none !important; }
