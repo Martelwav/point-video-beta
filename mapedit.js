@@ -16,6 +16,7 @@ function mapOpen() {
   ME.sel = Math.min(ME.sel, ME.m.outputs.length - 1);
   ME.pt = -1; ME.drawing = null;
   $('mapModal').hidden = false;
+  mapCheck(false);
   mapFill();
   requestAnimationFrame(mapDraw);
   mcv.focus();
@@ -110,6 +111,7 @@ onField('mpDisp', o => {
   const v = $('mpDisp').value; o.displayId = v ? Number(v) : null;
   // un écran ne sert qu'à un projecteur
   if (v) ME.m.outputs.forEach(x => { if (x !== o && String(x.displayId) === v) x.displayId = null; });
+  setTimeout(() => mapCheck(false), 400);
 });
 onField('mpX', o => { o.src.x = Math.max(0, mNum($('mpX'), o.src.x)); });
 onField('mpY', o => { o.src.y = Math.max(0, mNum($('mpY'), o.src.y)); });
@@ -332,5 +334,56 @@ mcv.addEventListener('keydown', e => {
   mapChanged();
 });
 
+/* ---------- Vérification des écrans des projecteurs ---------- */
+let mapKeepTimer = null;
+async function mapCheck(alertIfBad) {
+  let r;
+  try { r = await api.invoke('mapping-check'); } catch { return; }
+  const box = $('mapWarn'), issues = (r && r.issues) || [];
+  const text = i => i.kind === 'hz'
+    ? L`Les écrans des projecteurs n'ont pas la même fréquence (${i.list.map(x => `${x.name} : ${x.hz} Hz`).join(', ')}) : l'image peut saccader ou se décaler entre projecteurs.`
+    : i.kind === 'scale'
+      ? L`Les écrans des projecteurs n'ont pas la même échelle d'affichage dans Windows (${i.list.map(x => `${x.name} : ${x.scale} %`).join(', ')}). Mettre tous les écrans des projecteurs à 100 %.`
+      : i.kind === 'spaces'
+        ? T('Sur Mac, une seule fenêtre ne peut couvrir plusieurs projecteurs que si « Les écrans disposent d\'espaces distincts » est désactivé (Réglages Système > Bureau et Dock).')
+        : L`L'écran de la régie est utilisé par ${i.names.join(', ')} : la fenêtre de mapping va le recouvrir.`;
+  const btn = i => i.kind === 'hz' && i.fix ? `<button class="small" data-fix="hz">${L`Tout mettre à ${i.target} Hz`}</button>`
+    : i.kind === 'scale' ? `<button class="small" data-fix="scale">${T('Ouvrir les paramètres d\'affichage')}</button>`
+    : i.kind === 'spaces' ? `<button class="small" data-fix="spaces">${T('Corriger')}</button>` : '';
+  box.innerHTML = issues.map(i => `<div class="mw"><span>${esc(text(i))}</span>${btn(i)}</div>`).join('');
+  box.hidden = !issues.length;
+  if (alertIfBad && issues.length) showAlert('bad', T('Mapping : écrans à régler'), text(issues[0]) + ' ' + T('Les réglages du mapping proposent de corriger.'), 15000);
+}
+$('mapWarn').addEventListener('click', async e => {
+  const b = e.target.closest('[data-fix]'); if (!b) return;
+  b.disabled = true;
+  const r = await api.invoke('mapping-fix', b.dataset.fix);
+  b.disabled = false;
+  if (b.dataset.fix === 'spaces' && r && r.ok) showAlert('ok', T('Réglage modifié'), T('Fermer la session macOS (menu Pomme > Fermer la session) puis relancer Point Vidéo pour que le changement soit pris en compte.'), 0);
+  if (b.dataset.fix === 'hz' && r && r.changed && r.changed.length) {
+    // Comme Windows : retour automatique si on ne confirme pas (écran noir, mode refusé…)
+    let left = 12;
+    const box = $('keepMode');
+    const upd = () => { $('keepText').textContent = L`Projecteurs à ${r.target} Hz. Garder ce réglage ? Retour automatique dans ${left} s`; };
+    upd(); box.hidden = false;
+    clearInterval(mapKeepTimer);
+    const revert = async () => {
+      clearInterval(mapKeepTimer); box.hidden = true;
+      for (const c of r.changed) await api.invoke('set-display-mode', { device: c.device, w: c.prev.w, h: c.prev.h, hz: c.prev.hz });
+      toast(T('Mode précédent rétabli')); setTimeout(() => mapCheck(), 1500);
+    };
+    mapKeepTimer = setInterval(() => { left--; upd(); if (left <= 0) revert(); }, 1000);
+    $('btnKeepMode').onclick = () => { clearInterval(mapKeepTimer); box.hidden = true; toast(T('Réglage conservé')); setTimeout(() => mapCheck(), 800); };
+    $('btnRevertMode').onclick = revert;
+  } else if (r && r.failed && r.failed.length) toast(L`Fréquence non disponible pour : ${r.failed.join(', ')}`);
+  setTimeout(() => mapCheck(), 1500);
+});
+
 // Le mode Mapping se choisit dans les paramètres ; le bouton « Mapping » n'apparaît que dans ce mode
-window.mapEditorRefresh = () => { document.body.classList.toggle('mapping', isMapping()); if (!isMapping() && !$('mapModal').hidden) mapClose(); };
+let mapWasOn = false;
+window.mapEditorRefresh = () => {
+  document.body.classList.toggle('mapping', isMapping());
+  if (!isMapping() && !$('mapModal').hidden) mapClose();
+  if (isMapping() && !mapWasOn) setTimeout(() => mapCheck(true), 1500);   // à l'ouverture du mode mapping
+  mapWasOn = isMapping();
+};

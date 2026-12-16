@@ -1645,8 +1645,50 @@ function remoteAction(action, arg) {
     case 'stop': toBlack(false); break;
     case 'cut': toBlack(true); break;
     case 'cue': { const c = playable()[(arg | 0) - 1]; if (c) goCue(c, false); break; }
+    case 'select': { const c = playable()[(arg | 0) - 1]; if (c) select(c.id); break; }
+    case 'seek': case 'seekpct': {
+      // Avancer / reculer dans le cue à l'antenne (comme la barre de progression : hors mode live)
+      const m = S.outs[focusOutId()];
+      if (S.locked || !m || !m.cueId || !(m.duration > 0)) break;
+      const t = action === 'seek' ? m.time + Number(arg) : Number(arg) / 100 * m.duration;
+      const tt = Math.max(0, Math.min(m.duration - 0.05, t));
+      api.toOutput(null, { type: 'seek', cueId: m.cueId, t: tt });
+      peerTell({ type: 'seek', cueId: m.cueId, t: tt });
+      break;
+    }
+    case 'volume': {
+      const v = typeof arg === 'string' && /^[+-]/.test(arg) ? S.master + Number(arg) : Number(arg);
+      const val = Math.max(0, Math.min(100, Math.round(v)));
+      $('rngMaster').value = val; $('rngMaster').dispatchEvent(new Event('input'));
+      break;
+    }
+    case 'live': { const on = arg === 'toggle' ? !S.locked : arg === 'on'; if (on !== S.locked) setLocked(on); break; }
+    case 'test': if (editable() && (arg === 'toggle' || (arg === 'on') !== S.test)) $('btnTest').click(); break;
+    case 'bg': if (editable() && (arg === 'toggle' || (arg === 'on') !== S.bgOn)) $('btnBg').click(); break;
   }
 }
+
+/* ---------- État envoyé aux télécommandes (Companion, N4 Pro…) ---------- */
+setInterval(() => {
+  const r = S.config && S.config.remote;
+  if (!r || !r.http) return;
+  const m = S.outs[focusOutId()], info = statusInfo(m), c = m && m.cueId ? cueById(m.cueId) : null;
+  const sel = selCue(), list = playable();
+  const nx = armedCue();
+  S.remoteSig = (S.remoteSig || 0) + 1;
+  api.remoteState({
+    seq: S.remoteSig,
+    program: c ? {
+      num: cueNum(c), name: c.name, color: c.color || '', state: m.ended ? 'held' : m.paused ? 'paused' : 'playing',
+      time: m.time, duration: m.duration > 0 ? m.duration : 0, remaining: info && info.hasDur ? info.rem : null,
+      progress: info ? info.pct : 0, loop: m.passes === -1
+    } : null,
+    next: nx ? { num: cueNum(nx), name: nx.name, color: nx.color || '' } : null,
+    selected: sel && isPlayable(sel) ? { num: cueNum(sel), name: sel.name } : null,
+    cues: list.slice(0, 64).map(x => ({ num: cueNum(x), name: x.name, color: x.color || '', playing: playingIds().has(x.id) })),
+    volume: S.master, live: !!S.locked, test: !!S.test, bg: !!S.bgOn, show: S.showPath ? fileName(S.showPath) : ''
+  });
+}, 150);
 function renderRemote() {
   const r = S.config.remote || {};
   const keys = r.keys || {};
@@ -1659,7 +1701,7 @@ function renderRemote() {
   if (r.http) {
     const base = `http://${st.ip || 'adresse-du-pc'}:${r.port || 7333}`;
     info = st.httpError ? L`Serveur indisponible : ${esc(st.httpError)}` :
-      `${T("Adresses à appeler (requête GET) :")} <code>${base}/go</code> <code>/pause</code> <code>/stop</code> <code>/next</code> <code>/prev</code> <code>/cut</code> <code>/cue/3</code> ${T("(lance le cue 3). Sur le Stream Deck : action « Site web » avec l'option « Requête GET en arrière-plan ».")}`;
+      `${T("Adresses à appeler (requête GET) :")} <code>${base}/go</code> <code>/pause</code> <code>/stop</code> <code>/next</code> <code>/prev</code> <code>/cut</code> <code>/cue/3</code> ${T("(lance le cue 3). Sur le Stream Deck : action « Site web » avec l'option « Requête GET en arrière-plan ».")}<br>${T("Aussi :")} <code>/select/3</code> <code>/seek/10</code> <code>/seek/-10</code> <code>/seek/pct/50</code> <code>/volume/80</code> <code>/volume/up</code> <code>/live/toggle</code> <code>/test/toggle</code> <code>/bg/toggle</code> <code>/state</code> ${T("(état en direct, utilisé par le module Companion pour le Mirabox N4 Pro). Avancer dans un cue ne fonctionne pas en mode live.")}`;
   }
   if (st.failed && st.failed.length) info += `<br><span class="warn">${T("Touches déjà prises par un autre logiciel :")} ${st.failed.map(esc).join(', ')}</span>`;
   $('httpInfo').innerHTML = info;

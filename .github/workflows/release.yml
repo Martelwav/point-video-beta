@@ -78,6 +78,9 @@ jobs:
           Copy-Item LISEZMOI-BETA.md "$dir\BETA - LISEZMOI.txt"
           Copy-Item -Recurse streamdeck\fr "$dir\Icones Stream Deck (FR)"
           Copy-Item -Recurse streamdeck\en "$dir\Stream Deck icons (EN)"
+          New-Item -ItemType Directory -Force -Path "$dir\Companion" | Out-Null
+          Copy-Item companion-module\frenchav-pointvideo-*.tgz "$dir\Companion"
+          Copy-Item companion-module\companion\HELP.md "$dir\Companion\LISEZMOI.txt"
           New-Item -ItemType Directory -Force -Path out | Out-Null
           Compress-Archive -Path $dir -DestinationPath "out\Point-Video-Beta-$v-Windows.zip"
 
@@ -128,6 +131,9 @@ jobs:
           cp LISEZMOI-BETA.md "$dir/BETA - LISEZMOI.txt"
           cp -R streamdeck/fr "$dir/Icones Stream Deck (FR)"
           cp -R streamdeck/en "$dir/Stream Deck icons (EN)"
+          mkdir -p "$dir/Companion"
+          cp companion-module/frenchav-pointvideo-*.tgz "$dir/Companion/"
+          cp companion-module/companion/HELP.md "$dir/Companion/LISEZMOI.txt"
           ditto -c -k --sequesterRsrc --keepParent "$dir" "out/Point-Video-Beta-$v-Mac-${{ matrix.label }}.zip"
 
       - uses: actions/upload-artifact@v4
@@ -159,6 +165,8 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Point Vidéo Bêta ${{ needs.check.outputs.version }}
           body_path: notes.md
-          files: out/*.zip
+          files: |
+            out/*.zip
+            companion-module/frenchav-pointvideo-*.tgz
           prerelease: true
           make_latest: false

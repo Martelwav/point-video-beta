@@ -22,7 +22,21 @@ Dans **Releases** (à droite) : `Point-Video-Beta-…-Windows.zip`, `…-Mac-App
 
 La vidéo n'est décodée **qu'une seule fois** et une seule fenêtre couvre tous les projecteurs : ils restent parfaitement synchronisés, même dans les zones de recouvrement.
 
-**Conseils** : écrans des projecteurs à la même fréquence et à la même échelle d'affichage (100 %) dans Windows. Sur Mac, désactiver « Les écrans disposent d'espaces distincts » (Réglages Système > Bureau et Dock). Un boîtier comme le Datapath Fx4 ou NVIDIA Mosaic / AMD Eyefinity fonctionne aussi : Point Vidéo voit alors un seul grand écran.
+**Écrans** : les projecteurs doivent être à la même fréquence et à la même échelle d'affichage (100 %) dans Windows ; sur Mac, « Les écrans disposent d'espaces distincts » doit être désactivé (Réglages Système > Bureau et Dock). Point Vidéo le vérifie et l'affiche en haut des réglages du mapping, avec un bouton pour corriger (fréquence : changée directement, retour automatique au bout de 12 s si l'image disparaît ; échelle : ouvre les paramètres d'affichage de Windows ; Mac : change l'option après confirmation, à prendre en compte en fermant la session). Un boîtier comme le Datapath Fx4 ou NVIDIA Mosaic / AMD Eyefinity fonctionne aussi : Point Vidéo voit alors un seul grand écran.
+
+## Mirabox N4 Pro / Companion
+
+Le dossier **Companion** du zip contient le module « Point Vidéo » pour [Companion](https://bitfocus.io/companion) (3.4 ou plus récent).
+
+1. Dans Point Vidéo : **Paramètres → Télécommande → Serveur HTTP** (mode avancé).
+2. Dans Companion : **Modules → Importer un module** → `frenchav-pointvideo-1.0.0.tgz`, puis ajouter une connexion « Point Vidéo » (adresse IP du PC Point Vidéo, port 7333).
+3. N4 Pro : quitter le logiciel Mirabox, activer « Mirabox Stream Dock » dans **Surfaces**, puis glisser les préréglages :
+   - **N4 Pro / molettes** sur les 4 boutons de la barre tactile : choisir le cue (nom du cue suivant, appui = GO), défiler ±2 s (temps restant + barre, appui = pause), choisir un endroit du cue (repère sur la barre, appui = y aller), volume ;
+   - **Transport** et **Cues** sur les 10 touches : GO, pause, noir, cues avec leur nom (rouge à l'antenne, vert = prochain GO).
+
+Avancer dans un cue est refusé en mode live, comme la barre de progression. Détails : `Companion/LISEZMOI.txt`.
+
+Le module se reconstruit avec `cd companion-module && npm install && npm run package`.
 
 ## Publier une version / Releasing
 

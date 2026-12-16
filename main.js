@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, screen, session, powerSaveBlocker, globalShortcut } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, screen, session, powerSaveBlocker, globalShortcut, shell } = require('electron');
 const http = require('http');
 const dgram = require('dgram');
 const os = require('os');
@@ -170,6 +170,74 @@ ipcMain.on('mapping-live', (_e, m) => {
   }
 });
 ipcMain.on('mapping-save', () => saveConfig());
+
+/* ---------- Mapping : vérification des écrans des projecteurs ---------- */
+// Tous les projecteurs doivent avoir la même fréquence (sinon saccades et décalages) et la même échelle d'affichage
+// (sinon la fenêtre qui les couvre est mal découpée). Sur Mac, une fenêtre ne peut couvrir plusieurs écrans
+// que si « Les écrans disposent d'espaces distincts » est désactivé.
+function mappingDisplays() {
+  const all = screen.getAllDisplays(), primary = screen.getPrimaryDisplay();
+  const seen = new Set(), list = [];
+  for (const o of config.mapping.outputs) {
+    const d = all.find(x => o.displayId != null && x.id === Number(o.displayId));
+    if (!d || seen.has(d.id)) continue;
+    seen.add(d.id);
+    list.push({ d, name: o.name, idx: all.indexOf(d) + 1, primary: d.id === primary.id });
+  }
+  return list;
+}
+function macSpansDisplays() {
+  try { return String(spawnSync('defaults', ['read', 'com.apple.spaces', 'spans-displays'], { timeout: 3000 }).stdout || '').trim() === '1'; } catch { return false; }
+}
+ipcMain.handle('mapping-check', () => {
+  const issues = [];
+  if (!mappingOn()) return { issues };
+  const used = mappingDisplays();
+  if (used.some(u => u.primary)) issues.push({ kind: 'control', names: used.filter(u => u.primary).map(u => u.name) });
+  if (used.length >= 2) {
+    const hz = used.map(u => Math.round(u.d.displayFrequency || 0)).filter(Boolean);
+    if (new Set(hz).size > 1) issues.push({ kind: 'hz', fix: process.platform === 'win32', list: used.map(u => ({ name: u.name, screen: u.idx, hz: Math.round(u.d.displayFrequency || 0) })), target: Math.min(...hz) });
+    const sc = used.map(u => u.d.scaleFactor);
+    if (new Set(sc).size > 1 && process.platform === 'win32') issues.push({ kind: 'scale', fix: true, list: used.map(u => ({ name: u.name, screen: u.idx, scale: Math.round(u.d.scaleFactor * 100) })) });
+    if (isMac && !macSpansDisplays()) issues.push({ kind: 'spaces', fix: true });
+  }
+  return { issues };
+});
+ipcMain.handle('mapping-fix', async (_e, kind) => {
+  if (kind === 'scale') { if (process.platform === 'win32') shell.openExternal('ms-settings:display'); return { ok: true, opened: true }; }
+  if (kind === 'spaces' && isMac) {
+    const r = await dialog.showMessageBox(controlWin, {
+      type: 'question', buttons: [T('Modifier'), T('Annuler')], defaultId: 0, cancelId: 1, title: 'Point Vidéo',
+      message: T('Désactiver « Les écrans disposent d\'espaces distincts » ?'),
+      detail: T('Point Vidéo peut alors couvrir tous les projecteurs avec une seule fenêtre. macOS ne prend ce changement en compte qu\'après une fermeture de session (menu Pomme > Fermer la session).')
+    });
+    if (r.response !== 0) return { ok: false, cancelled: true };
+    const w = spawnSync('defaults', ['write', 'com.apple.spaces', 'spans-displays', '-bool', 'true'], { timeout: 5000 });
+    return { ok: w.status === 0, logout: true };
+  }
+  if (kind === 'hz' && process.platform === 'win32') {
+    const used = mappingDisplays();
+    const target = Math.min(...used.map(u => Math.round(u.d.displayFrequency || 0)).filter(Boolean));
+    const r = await dialog.showMessageBox(controlWin, {
+      type: 'question', buttons: [T('Modifier'), T('Annuler')], defaultId: 0, cancelId: 1, title: 'Point Vidéo',
+      message: L`Mettre tous les écrans des projecteurs à ${target} Hz ?`,
+      detail: T('Windows change la fréquence des écrans concernés. Si l\'image disparaît, le réglage précédent revient tout seul au bout de 12 secondes.')
+    });
+    if (r.response !== 0) return { ok: false, cancelled: true };
+    const modes = await listDisplayModes();
+    const changed = [], failed = [];
+    for (const u of used) {
+      const m = modes.displays && modes.displays[u.d.id];
+      if (!m || m.current.hz === target) continue;
+      if (!m.modes.some(x => x.w === m.current.w && x.h === m.current.h && x.hz === target)) { failed.push(u.name); continue; }
+      const res = await runPS(psSet(m.device, m.current.w, m.current.h, target));
+      if (parseInt(res.out, 10) === 0) changed.push({ device: m.device, prev: m.current, name: u.name }); else failed.push(u.name);
+    }
+    setTimeout(placeMapping, 800);
+    return { ok: !failed.length, changed, failed, target };
+  }
+  return { ok: false };
+});
 
 function loadConfig() {
   try {
@@ -837,6 +905,28 @@ ipcMain.handle('restore-display-modes', () => { restoreDisplayModesSync(); retur
 /* ====================================================================== */
 let httpServer = null, httpState = { port: 0, error: null }, failedKeys = [];
 const remote = (action, arg) => send(controlWin, 'status', { type: 'remote', action, arg });
+// Commandes de télécommande par adresse (HTTP) : /go /pause /stop /cut /next /prev /cue/N /select/N /seek/+5 /seek/-5
+// /seek/pct/50 /volume/80 /volume/up /volume/down /live/on|off|toggle /test/toggle /bg/toggle
+function parseRemote(url) {
+  const p = url.split('/').filter(Boolean).map(decodeURIComponent);
+  const n = v => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+  switch (p[0]) {
+    case 'go': case 'pause': case 'stop': case 'cut': case 'next': case 'prev': case 'black':
+      return p.length === 1 ? { action: p[0] === 'black' ? 'stop' : p[0] } : null;
+    case 'cue': case 'select': return n(p[1]) !== null ? { action: p[0], arg: n(p[1]) } : null;
+    case 'seek':
+      if (p[1] === 'pct' && n(p[2]) !== null) return { action: 'seekpct', arg: n(p[2]) };
+      return n(p[1]) !== null ? { action: 'seek', arg: n(p[1]) } : null;
+    case 'volume':
+      if (p[1] === 'up' || p[1] === 'down') return { action: 'volume', arg: p[1] === 'up' ? '+5' : '-5' };
+      return n(p[1]) !== null ? { action: 'volume', arg: n(p[1]) } : null;
+    case 'live': case 'test': case 'bg':
+      return ['on', 'off', 'toggle'].includes(p[1] || 'toggle') ? { action: p[0], arg: p[1] || 'toggle' } : null;
+  }
+  return null;
+}
+let remoteStateCache = {};
+ipcMain.on('remote-state', (_e, s) => { if (s && typeof s === 'object') remoteStateCache = s; });
 
 function applyRemote() {
   globalShortcut.unregisterAll();
@@ -851,12 +941,15 @@ function applyRemote() {
   if (r.http && !httpServer) {
     httpState = { port: r.port, error: null };
     httpServer = http.createServer((req, res) => {
-      const m = /^\/(go|pause|stop|next|prev|cut|cue\/(\d+))\/?(\?.*)?$/.exec(req.url || '');
       res.setHeader('Access-Control-Allow-Origin', '*');
-      if (!m) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(T('Commandes : /go /pause /stop /next /prev /cut /cue/N')); return; }
-      if (m[2]) remote('cue', Number(m[2])); else remote(m[1]);
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, action: m[2] ? 'cue' : m[1] }));
+      const url = String(req.url || '').split('?')[0].replace(/\/+$/, '');
+      const json = (code, o) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
+      // État en direct (Companion, Stream Deck, N4 Pro…) : cue à l'antenne, cue suivant, temps, volume, liste des cues
+      if (url === '/state') { json(200, { ...remoteStateCache, app: 'point-video', version: app.getVersion() }); return; }
+      const r = parseRemote(url);
+      if (!r) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(T('Commandes : /go /pause /stop /next /prev /cut /cue/N')); return; }
+      remote(r.action, r.arg);
+      json(200, { ok: true, action: r.action, arg: r.arg ?? null });
     });
     httpServer.on('error', e => { httpState.error = e.code === 'EADDRINUSE' ? L`le port ${r.port} est déjà utilisé` : e.message; httpServer = null; });
     httpServer.listen(r.port, '0.0.0.0');
@@ -901,6 +994,14 @@ function parseOsc(buf) {
   return [{ addr, args }];
 }
 function onOsc(msg) {
+  // Commandes à valeur : /pv/select 3, /pv/seek 5 (ou -5), /pv/seekpct 50, /pv/volume 80
+  const x = /^\/(?:pv\/)?(select|seek|seekpct|volume|live|test|bg)$/i.exec(msg.addr);
+  if (x) {
+    const a = x[1].toLowerCase(), v = msg.args.length ? Number(msg.args[0]) : NaN;
+    if (['live', 'test', 'bg'].includes(a)) { remote(a, msg.args.length ? (v ? 'on' : 'off') : 'toggle'); return; }
+    if (Number.isFinite(v)) remote(a, v);
+    return;
+  }
   const m = /^\/(?:pv\/)?(go|pause|stop|next|prev|cut|cue)(?:\/(\d+))?$/i.exec(msg.addr);
   if (!m) return;
   const a = m[1].toLowerCase();
