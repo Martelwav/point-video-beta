@@ -66,9 +66,10 @@ function mapFill() {
     (m.outputs.length < 4 ? `<button class="mpTab add" id="mpAdd" title="${T('Ajouter un projecteur')}">+</button>` : '') +
     (m.outputs.length > 1 ? `<button class="mpTab rem" id="mpRem" title="${T('Retirer ce projecteur')}">−</button>` : '');
   const disp = (S.displays || []);
-  const ctlDisp = disp.find(d => d.primary);
+  const ctlDisp = disp.find(d => d.control) || disp.find(d => d.primary);
+  // L'écran de la régie ne peut pas être choisi : la fenêtre du mapping le recouvrirait
   $('mpDisp').innerHTML = `<option value="">${T('Aucun : aperçu en fenêtre')}</option>` +
-    disp.map(d => `<option value="${d.id}">${esc(d.label)}${d.primary ? ' — ' + T('écran de la régie') : ''}</option>`).join('');
+    disp.map(d => `<option value="${d.id}"${d === ctlDisp ? ' disabled' : ''}>${esc(d.label)}${d === ctlDisp ? ' — ' + T('écran de la régie') : ''}</option>`).join('');
   setV($('mpName'), o.name);
   $('mpDisp').value = o.displayId == null ? '' : String(o.displayId);
   setV($('mpX'), Math.round(o.src.x)); setV($('mpY'), Math.round(o.src.y)); setV($('mpW'), Math.round(o.src.w)); setV($('mpH'), Math.round(o.src.h));
@@ -142,7 +143,7 @@ $('maApply').onclick = () => {
   if (portrait) [pw, ph] = [ph, pw];               // taille de l'image vue par le projecteur une fois tourné
   if (!confirm(T('Remplacer les réglages actuels du mapping (zones, fondus, grilles et masques) ?'))) return;
   // écrans proposés : tous sauf celui de la régie, de gauche à droite
-  const disp = (S.displays || []).filter(d => !d.primary);
+  const disp = (S.displays || []).filter(d => !d.control && !(d.primary && !(S.displays || []).some(x => x.control)));
   const zones = [];
   let cw, ch;
   if (lay === 'h' || n === 1) { cw = n * pw - (n - 1) * ov; ch = ph; for (let i = 0; i < n; i++) zones.push({ x: i * (pw - ov), y: 0, l: i ? ov : 0, r: i < n - 1 ? ov : 0, t: 0, b: 0 }); }
@@ -346,7 +347,9 @@ async function mapCheck(alertIfBad) {
       ? L`Les écrans des projecteurs n'ont pas la même échelle d'affichage dans Windows (${i.list.map(x => `${x.name} : ${x.scale} %`).join(', ')}). Mettre tous les écrans des projecteurs à 100 %.`
       : i.kind === 'spaces'
         ? T('Sur Mac, une seule fenêtre ne peut couvrir plusieurs projecteurs que si « Les écrans disposent d\'espaces distincts » est désactivé (Réglages Système > Bureau et Dock).')
-        : L`L'écran de la régie est utilisé par ${i.names.join(', ')} : la fenêtre de mapping va le recouvrir.`;
+        : i.kind === 'covers'
+          ? T('Les projecteurs choisis entourent l\'écran de la régie : la fenêtre du mapping s\'affiche en aperçu pour ne pas le recouvrir. Choisir des écrans voisins.')
+          : L`L'écran de la régie ne peut pas servir de projecteur : ${i.names.join(', ')} n'est pas affiché. Choisir un autre écran.`;
   const btn = i => i.kind === 'hz' && i.fix ? `<button class="small" data-fix="hz">${L`Tout mettre à ${i.target} Hz`}</button>`
     : i.kind === 'scale' ? `<button class="small" data-fix="scale">${T('Ouvrir les paramètres d\'affichage')}</button>`
     : i.kind === 'spaces' ? `<button class="small" data-fix="spaces">${T('Corriger')}</button>` : '';

@@ -1244,6 +1244,15 @@ api.onStatus(m => {
     case 'peer-error': showAlert('bad', T('PC de secours'), m.error, 12000); break;
     case 'atem': S.atem = m; updateAtemUi(); break;
     case 'displays-changed': refreshConfig(); break;
+    case 'map-layout':
+      if (m.reason && m.reason !== S.mapReason) {
+        showAlert('bad', T('Mapping : écran de la régie protégé'), m.reason === 'covers'
+          ? T('Les projecteurs choisis entourent l\'écran de la régie : la fenêtre du mapping le recouvrirait. Elle s\'affiche en aperçu à la place. Choisir des écrans voisins (ou déplacer les écrans dans les paramètres d\'affichage).')
+          : L`L'écran de la régie ne peut pas servir de projecteur : ${m.blocked.join(', ')} n'est pas affiché. Choisir un autre écran dans les réglages du mapping.`, 15000);
+      }
+      S.mapReason = m.reason;
+      break;
+    case 'map-hidden': toast(m.hidden ? T('Fenêtre du mapping masquée (Ctrl+Maj+F12 pour la réafficher)') : T('Fenêtre du mapping réaffichée')); break;
   }
 });
 

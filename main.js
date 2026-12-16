@@ -126,25 +126,37 @@ function normMapping(m) {
 
 // Emplacement de chaque projecteur dans la fenêtre de mapping. La fenêtre couvre tous les écrans choisis ;
 // sans écran choisi, elle s'ouvre en fenêtre d'aperçu et les sorties y sont posées côte à côte.
+// Écran de la régie : celui où se trouve la fenêtre de contrôle (sinon l'écran principal).
+// Il ne sert jamais de projecteur : la fenêtre du mapping (toujours au premier plan) le rendrait inutilisable.
+function controlDisplay() {
+  try { if (controlWin && !controlWin.isDestroyed()) return screen.getDisplayMatching(controlWin.getBounds()); } catch {}
+  return screen.getPrimaryDisplay();
+}
 function mappingLayout() {
-  const m = config.mapping, displays = screen.getAllDisplays();
-  const chosen = m.outputs.map(o => displays.find(d => o.displayId != null && d.id === Number(o.displayId)) || null);
+  const m = config.mapping, displays = screen.getAllDisplays(), ctl = controlDisplay();
+  const found = m.outputs.map(o => displays.find(d => o.displayId != null && d.id === Number(o.displayId)) || null);
+  const blocked = m.outputs.filter((o, i) => found[i] && found[i].id === ctl.id).map(o => o.name);
+  const chosen = found.map(d => (d && d.id !== ctl.id ? d : null));
   const used = chosen.filter(Boolean);
-  if (!used.length) {
-    const wa = displayFor({ displayId: null }, 0).workArea;
+  const preview = (reason) => {
+    const wa = ctl.workArea;
     const W = Math.min(1280, wa.width - 120), n = m.outputs.length;
     const cell = W / n, H = Math.round(cell * 9 / 16 + 0);
     const views = m.outputs.map((o, i) => ({ id: o.id, x: Math.round(i * cell), y: 0, w: Math.round(cell), h: H }));
-    return { span: false, bounds: { x: wa.x + 60, y: wa.y + 60, width: Math.round(W), height: Math.max(240, H) }, views };
-  }
+    return { span: false, bounds: { x: wa.x + 60, y: wa.y + 60, width: Math.round(W), height: Math.max(240, H) }, views, blocked, reason };
+  };
+  if (!used.length) return preview(blocked.length ? 'control' : null);
   const x0 = Math.min(...used.map(d => d.bounds.x)), y0 = Math.min(...used.map(d => d.bounds.y));
   const x1 = Math.max(...used.map(d => d.bounds.x + d.bounds.width)), y1 = Math.max(...used.map(d => d.bounds.y + d.bounds.height));
+  const hits = d => d.bounds.x < x1 && d.bounds.x + d.bounds.width > x0 && d.bounds.y < y1 && d.bounds.y + d.bounds.height > y0;
+  // La fenêtre couvre le rectangle englobant les projecteurs : si l'écran de la régie est dedans, aperçu en fenêtre à la place
+  if (hits(ctl)) return preview('covers');
   const views = m.outputs.map((o, i) => {
     const d = chosen[i];
     return d ? { id: o.id, x: d.bounds.x - x0, y: d.bounds.y - y0, w: d.bounds.width, h: d.bounds.height } : null;
   }).filter(Boolean);
-  return { span: true, bounds: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, views,
-           covers: displays.filter(d => !used.includes(d) && d.bounds.x < x1 && d.bounds.x + d.bounds.width > x0 && d.bounds.y < y1 && d.bounds.y + d.bounds.height > y0).map(d => d.id) };
+  return { span: true, bounds: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, views, blocked, reason: blocked.length ? 'control' : null,
+           covers: displays.filter(d => !used.includes(d) && hits(d)).map(d => d.id) };
 }
 function placeMapping() {
   const o = outputs.get('map');
@@ -156,7 +168,14 @@ function placeMapping() {
   win.setAlwaysOnTop(lay.span, 'screen-saver');
   send(win, 'cmd', { type: 'mapviews', views: lay.views });
   send(win, 'cmd', { type: 'mapping', cfg: config.mapping });
-  send(controlWin, 'status', { type: 'map-layout', span: lay.span, covers: lay.covers || [] });
+  send(controlWin, 'status', { type: 'map-layout', span: lay.span, covers: lay.covers || [], blocked: lay.blocked || [], reason: lay.reason || null });
+}
+// Secours : Ctrl+Maj+F12 (Cmd+Maj+F12 sur Mac) masque / réaffiche la fenêtre du mapping
+function toggleMappingWindow() {
+  const o = outputs.get('map');
+  if (!o || o.win.isDestroyed()) return;
+  if (o.win.isVisible()) o.win.hide(); else { o.win.showInactive(); placeMapping(); }
+  send(controlWin, 'status', { type: 'map-hidden', hidden: !o.win.isVisible() });
 }
 ipcMain.on('mapping-live', (_e, m) => {
   // Réglage en direct depuis l'éditeur : appliqué tout de suite, enregistré à la fin
@@ -193,7 +212,9 @@ ipcMain.handle('mapping-check', () => {
   const issues = [];
   if (!mappingOn()) return { issues };
   const used = mappingDisplays();
-  if (used.some(u => u.primary)) issues.push({ kind: 'control', names: used.filter(u => u.primary).map(u => u.name) });
+  const lay = mappingLayout();
+  if (lay.blocked && lay.blocked.length) issues.push({ kind: 'control', names: lay.blocked });
+  if (lay.reason === 'covers') issues.push({ kind: 'covers' });
   if (used.length >= 2) {
     const hz = used.map(u => Math.round(u.d.displayFrequency || 0)).filter(Boolean);
     if (new Set(hz).size > 1) issues.push({ kind: 'hz', fix: process.platform === 'win32', list: used.map(u => ({ name: u.name, screen: u.idx, hz: Math.round(u.d.displayFrequency || 0) })), target: Math.min(...hz) });
@@ -413,9 +434,9 @@ function applyOutputs() {
 }
 
 function displayList() {
-  const primary = screen.getPrimaryDisplay();
+  const primary = screen.getPrimaryDisplay(), ctl = controlDisplay();
   return screen.getAllDisplays().map((d, i) => ({
-    id: d.id, primary: d.id === primary.id, w: Math.round(d.size.width * d.scaleFactor), h: Math.round(d.size.height * d.scaleFactor),
+    id: d.id, primary: d.id === primary.id, control: d.id === ctl.id, w: Math.round(d.size.width * d.scaleFactor), h: Math.round(d.size.height * d.scaleFactor),
     label: L`Écran ${i + 1} — ${Math.round(d.size.width * d.scaleFactor)}×${Math.round(d.size.height * d.scaleFactor)}${d.id === primary.id ? T(' (principal)') : ''}`
   }));
 }
@@ -442,6 +463,18 @@ function createControl() {
     controlWin._hang = setTimeout(() => { if (!quitting && controlWin && !controlWin.isDestroyed()) controlWin.webContents.forcefullyCrashRenderer(); }, 8000);
   });
   controlWin.webContents.on('responsive', () => clearTimeout(controlWin._hang));
+  // La régie change d'écran : le mapping se replace pour ne jamais la recouvrir
+  let ctlDispId = null, movedT = null;
+  controlWin.on('moved', () => {
+    clearTimeout(movedT);
+    movedT = setTimeout(() => {
+      const id = controlDisplay().id;
+      if (id === ctlDispId) return;
+      ctlDispId = id;
+      if (mappingOn()) placeMapping();
+      send(controlWin, 'status', { type: 'displays-changed' });
+    }, 400);
+  });
   controlWin.on('close', e => {
     if (dirty) {
       const r = dialog.showMessageBoxSync(controlWin, {
@@ -933,6 +966,7 @@ function applyRemote() {
   failedKeys = [];
   const r = simple() ? { keys: {}, http: false, port: config.remote.port } : config.remote;
   applyOsc();
+  try { globalShortcut.register('CommandOrControl+Shift+F12', toggleMappingWindow); } catch {}
   for (const [action, acc] of Object.entries(r.keys)) {
     try { if (!globalShortcut.register(acc, () => remote(action))) failedKeys.push(acc); }
     catch { failedKeys.push(acc); }
