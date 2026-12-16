@@ -14,7 +14,7 @@ Version de test avec le **mode Mapping**. Elle s'installe à côté de Point Vid
 
 ### Correctif bêta 4 / Fix in beta 4
 
-- **Mac Apple Silicon** : la bêta 3 se fermait au lancement (Mac M5). La version Apple Silicon est de nouveau compilée sur un Mac Apple Silicon, et chaque version Mac est démarrée automatiquement avant publication.
+- **Mac** : les bêtas 1 à 3 se fermaient au lancement. Cause : le nom accentué de l'exécutable de l'appli. L'appli s'appelle maintenant « Point Video Beta.app » (le Finder et le Dock affichent toujours « Point Vidéo Bêta ») ; chaque version Mac est compilée sur sa propre architecture et démarrée automatiquement avant publication. Supprimer l'ancienne « Point Vidéo Bêta » des Applications avant d'installer celle-ci.
 - Aperçu de la régie : son coupé en permanence, plus de bouton de volume.
 
 ### Correctif bêta 3 / Fix in beta 3

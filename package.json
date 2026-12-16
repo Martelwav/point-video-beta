@@ -55,7 +55,8 @@
         "NSLocalNetworkUsageDescription": "Point Vidéo communique avec le mélangeur ATEM, les télécommandes (OSC, HTTP) et le PC de secours. / Point Vidéo talks to the ATEM switcher, remote controls (OSC, HTTP) and the backup PC.",
         "NSMicrophoneUsageDescription": "Point Vidéo n’enregistre pas le son. / Point Vidéo does not record audio.",
         "NSCameraUsageDescription": "Point Vidéo n’utilise pas la caméra. / Point Vidéo does not use the camera.",
-        "NSHumanReadableCopyright": "made by French AV"
+        "NSHumanReadableCopyright": "made by French AV",
+        "CFBundleDisplayName": "Point Vidéo Bêta"
       }
     },
     "npmRebuild": false

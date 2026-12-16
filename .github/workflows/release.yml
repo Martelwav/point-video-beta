@@ -121,7 +121,7 @@ jobs:
       - name: Application
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npx electron-builder --mac dir --${{ matrix.arch }} -c.asar=false -c.productName="Point Vidéo Bêta" --publish never
+        run: npx electron-builder --mac dir --${{ matrix.arch }} -c.asar=false --publish never
 
       - name: Signature ad hoc et zip
         run: |
@@ -134,13 +134,15 @@ jobs:
           # Le module NDI (koffi) doit être celui de cette architecture
           k=$(find "$app" -name koffi.node -path "*darwin*${{ matrix.arch }}*" | head -1)
           [ -n "$k" ] && lipo -archs "$k" | grep -q "${{ matrix.want }}" || { echo "koffi ${{ matrix.arch }} absent"; find "$app" -name koffi.node; exit 1; }
-          # Démarrage réel de l'appli (quelques secondes) : un plantage au lancement fait échouer la construction
-          PV_LANG=fr "$app/Contents/MacOS/"* --pv-smoke-test & pid=$!
-          sleep 12
-          if kill -0 $pid 2>/dev/null; then echo "Démarrage OK"; kill $pid; sleep 2; kill -9 $pid 2>/dev/null || true; else wait $pid; echo "L'appli s'est arrêtée au démarrage (code $?)"; exit 1; fi
+          # Nom de l'appli sans accents : avec « Point Vidéo Bêta » comme nom de l'exécutable et du paquet .app,
+          # l'appli plantait au démarrage sur macOS. Le nom affiché (Finder, Dock) garde les accents.
           dir="pkg/Point Video Beta $v - Mac ${{ matrix.name }}"
           mkdir -p "$dir" out
-          ditto "$app" "$dir/Point Vidéo Bêta.app"
+          ditto "$app" "$dir/Point Video Beta.app"
+          # Démarrage réel de l'appli publiée (quelques secondes) : un plantage au lancement fait échouer la construction
+          PV_LANG=fr "$dir/Point Video Beta.app/Contents/MacOS/Point Video Beta" & pid=$!
+          sleep 12
+          if kill -0 $pid 2>/dev/null; then echo "Démarrage OK"; kill $pid; sleep 2; kill -9 $pid 2>/dev/null || true; else wait $pid || true; echo "L'appli s'est arrêtée au démarrage"; exit 1; fi
           cp LISEZMOI.md "$dir/LISEZMOI.txt"
           cp GUIDE-EN.md "$dir/README.txt"
           cp LISEZMOI-BETA.md "$dir/BETA - LISEZMOI.txt"
