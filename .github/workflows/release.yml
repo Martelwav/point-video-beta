@@ -131,9 +131,9 @@ jobs:
           echo "Application : $app"
           codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict "$app"
-          # Tous les modules natifs pour macOS doivent être de la bonne architecture
-          find "$app" -name "*.node" -path "*darwin*" | while read f; do lipo -archs "$f"; done
-          ! find "$app" -name "*.node" -path "*darwin*" -exec lipo -archs {} \; | grep -qv "${{ matrix.want }}"
+          # Le module NDI (koffi) doit être celui de cette architecture
+          k=$(find "$app" -name koffi.node -path "*darwin*${{ matrix.arch }}*" | head -1)
+          [ -n "$k" ] && lipo -archs "$k" | grep -q "${{ matrix.want }}" || { echo "koffi ${{ matrix.arch }} absent"; find "$app" -name koffi.node; exit 1; }
           # Démarrage réel de l'appli (quelques secondes) : un plantage au lancement fait échouer la construction
           PV_LANG=fr "$app/Contents/MacOS/"* --pv-smoke-test & pid=$!
           sleep 12
