@@ -8,17 +8,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pname: [ "Point Vidéo Bêta" ]
+        variant: [ beta, nobeta, name, stablemain ]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund
+      - name: Variante
+        run: |
+          v="${{ matrix.variant }}"
+          if [ "$v" = nobeta ]; then node -e "const f='package.json',p=require('./'+f);p.beta=false;require('fs').writeFileSync(f,JSON.stringify(p,null,2))"; fi
+          if [ "$v" = name ]; then node -e "const f='package.json',p=require('./'+f);p.name='point-video';require('fs').writeFileSync(f,JSON.stringify(p,null,2))"; fi
+          if [ "$v" = stablemain ]; then curl -sL https://raw.githubusercontent.com/Martelwav/point-video/main/main.js -o main.js; head -3 main.js; fi
       - name: Construction
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npx electron-builder --mac dir --x64 -c.asar=false -c.productName="${{ matrix.pname }}" --publish never
+        run: npx electron-builder --mac dir --x64 -c.asar=false -c.productName="Point Vidéo Bêta" --publish never
       - name: Lancement (appli construite)
         run: |
           app=$(find dist -maxdepth 2 -name "*.app" -type d | head -1)
