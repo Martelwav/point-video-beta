@@ -19,7 +19,9 @@ if (app.isPackaged || process.env.PV_LOGFILE) {
   process.on('uncaughtException', e => write('uncaught', [e]));
   process.on('unhandledRejection', e => write('rejection', [e]));
   write('start', [app.getVersion(), process.platform, process.arch, process.versions.electron]);
+  global.pvMark = m => { if (process.env.PV_LOGFILE) write('mark', [m]); };
 }
+const pvMark = m => { try { global.pvMark && global.pvMark(m); } catch {} };
 const http = require('http');
 const dgram = require('dgram');
 const os = require('os');
@@ -28,9 +30,12 @@ const { T, L } = I18N;
 
 // Version bêta : autre nom, donc autre dossier de réglages et autre instance (installable à côté de la version normale)
 const BETA = (() => { try { return !!require('./package.json').beta; } catch { return false; } })();
+pvMark('avant setName');
 app.setName(BETA ? 'Point Vidéo Bêta' : 'Point Vidéo');
+pvMark('avant lock');
 // Une seule instance : relancer Point Vidéo ramène la fenêtre existante (et ouvre le show double-cliqué)
 const gotLock = process.env.PV_MULTI ? true : app.requestSingleInstanceLock();
+pvMark('lock ' + gotLock);
 if (!gotLock) app.quit();
 if (process.env.PV_USERDATA) app.setPath('userData', process.env.PV_USERDATA);
 if (process.platform === 'win32') app.setAppUserModelId('fr.pointvideo.app');
@@ -38,6 +43,7 @@ const path = require('path');
 const fs = require('fs');
 const { spawn, spawnSync } = require('child_process');
 const crypto = require('crypto');
+pvMark("const crypto = require('crypto");
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
@@ -65,6 +71,7 @@ let quitting = false;
 
 const send = (win, channel, msg) => { if (win && !win.isDestroyed()) win.webContents.send(channel, msg); };
 const preloadPath = path.join(__dirname, 'preload.js');
+pvMark('const preloadPath = path.join(');
 const iconPath = path.join(__dirname, 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 const IMAGE_EXT = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'];
 
@@ -1406,10 +1413,13 @@ function askLanguage() {
 // Changement de langue depuis les paramètres : relance de l'appli (le show est repris automatiquement)
 ipcMain.handle('relaunch', () => { quitting = true; restoreDisplayModesSync(); app.relaunch({ args: process.argv.slice(1).filter(x => !/\.(pv|rp)show$/i.test(x)) }); app.exit(0); });
 
+pvMark('avant whenReady');
 app.whenReady().then(async () => {
+  pvMark('ready');
   session.defaultSession.setPermissionCheckHandler(() => true);
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(true));
   powerSaveBlocker.start('prevent-display-sleep');
+  pvMark('avant loadConfig();');
   loadConfig();
   if ((config.askLang || !config.lang) && !process.env.PV_LANG) {
     const r = await askLanguage();
@@ -1417,12 +1427,19 @@ app.whenReady().then(async () => {
     sanitizeConfig(); saveConfig();
   } else if (process.env.PV_LANG) { config.lang = process.env.PV_LANG; sanitizeConfig(); }
   started = true;
+  pvMark('avant macMenu();');
   macMenu();
+  pvMark('avant createControl();');
   createControl();
+  pvMark('avant applyOutputs();');
   applyOutputs();
+  pvMark('avant applyRemote();');
   applyRemote();
+  pvMark('avant applyStage();');
   applyStage();
+  pvMark('avant atemConnect();');
   atemConnect();
+  pvMark('avant applyPeer();');
   applyPeer();
 
   const onDisplays = () => { for (const id of outputs.keys()) placeOutput(id); placeStage(); send(controlWin, 'status', { type: 'displays-changed' }); };

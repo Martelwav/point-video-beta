@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pname: [ "Point Vidéo Bêta", "Point Video Beta", "Point Vidéo" ]
+        pname: [ "Point Vidéo Bêta" ]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
