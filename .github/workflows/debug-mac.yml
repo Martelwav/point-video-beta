@@ -1,4 +1,4 @@
-# Diagnostic : démarre Point Vidéo Bêta sur macOS avec les journaux Chromium détaillés
+# Diagnostic : construit et démarre Point Vidéo Bêta sur macOS avec les journaux Chromium détaillés
 name: Diagnostic Mac
 on:
   workflow_dispatch:
@@ -8,22 +8,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [ beta, nobeta ]
+        pname: [ "Point Vidéo Bêta", "Point Video Beta", "Point Vidéo" ]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund
-      - name: Variante
+      - name: Construction
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --mac dir --x64 -c.asar=false -c.productName="${{ matrix.pname }}" --publish never
+      - name: Lancement (appli construite)
         run: |
-          if [ "${{ matrix.variant }}" = nobeta ]; then node -e "const f='package.json',p=require('./'+f);p.beta=false;require('fs').writeFileSync(f,JSON.stringify(p,null,2))"; fi
-          grep '"beta"' package.json || true
-      - name: Lancement (source)
-        run: |
-          export ELECTRON_ENABLE_LOGGING=1 ELECTRON_ENABLE_STACK_DUMPING=1 PV_LANG=fr
-          ./node_modules/.bin/electron . --enable-logging=stderr --v=1 > out.txt 2>&1 & pid=$!
+          app=$(find dist -maxdepth 2 -name "*.app" -type d | head -1)
+          echo "App : $app"; ls "$app/Contents/MacOS"
+          codesign --force --deep --sign - "$app"
+          export ELECTRON_ENABLE_LOGGING=1 ELECTRON_ENABLE_STACK_DUMPING=1 PV_LANG=fr PV_LOGFILE=$PWD/pvlog/main.log
+          "$app/Contents/MacOS/"* --enable-logging=stderr > out.txt 2>&1 & pid=$!
           sleep 15
-          if kill -0 $pid 2>/dev/null; then echo "=== TOURNE ==="; kill $pid; else wait $pid; echo "=== ARRÊT code $? ==="; fi
-          grep -v "^\s*$" out.txt | grep -iv "VERBOSE1" | tail -80
-          echo "=== FATAL/CHECK ==="; grep -i "fatal\|check failed\|\bF[0-9]\{4\}\|error" out.txt | head -40
+          if kill -0 $pid 2>/dev/null; then echo "=== TOURNE ==="; kill $pid; else wait $pid || echo "=== ARRÊT code $? ==="; fi
+          echo "=== SORTIE ==="; grep -v "^\s*$" out.txt | grep -v "extension id\|frame:\|URL:\|context_type\|effective" | head -80
+          echo "=== JOURNAL ==="; cat pvlog/main.log 2>/dev/null || echo "(pas de journal)"
+          echo "=== RAPPORT ==="; ls -t ~/Library/Logs/DiagnosticReports/ 2>/dev/null | head -3
+          f=$(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -1); [ -n "$f" ] && head -c 3000 "$f" | grep -i "asi\|abort\|crashed\|message\|signal" | head -20 || true
