@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [ stablerepo, betapkg ]
+        variant: [ buildversion, numversion, appid ]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,6 +19,9 @@ jobs:
           v="${{ matrix.variant }}"
           if [ "$v" = nobeta ]; then node -e "const f='package.json',p=require('./'+f);p.beta=false;require('fs').writeFileSync(f,JSON.stringify(p,null,2))"; fi
           if [ "$v" = name ]; then node -e "const f='package.json',p=require('./'+f);p.name='point-video';require('fs').writeFileSync(f,JSON.stringify(p,null,2))"; fi
+          if [ "$v" = numversion ]; then node -e "const f='package.json',p=require('./'+f);p.version='3.0.4';require('fs').writeFileSync(f,JSON.stringify(p,null,2))"; fi
+          if [ "$v" = appid ]; then node -e "const f='package.json',p=require('./'+f);p.build.appId='fr.pointvideo.app';require('fs').writeFileSync(f,JSON.stringify(p,null,2))"; fi
+          if [ "$v" = buildversion ]; then echo "BV=-c.buildVersion=3.0.0.4" >> $GITHUB_ENV; fi
           if [ "$v" = stablerepo ]; then
             # Témoin : le dépôt de la version stable, tel quel
             git clone -q --depth 1 https://github.com/Martelwav/point-video.git /tmp/st && rm -rf ./* && cp -R /tmp/st/* . && ls
@@ -31,11 +34,11 @@ jobs:
       - name: Construction
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npx electron-builder --mac dir --x64 -c.asar=false  --publish never
+        run: npx electron-builder --mac dir --x64 -c.asar=false $BV --publish never
       - name: Lancement (appli construite)
         run: |
           app=$(find dist -maxdepth 2 -name "*.app" -type d | head -1)
-          echo "App : $app"; ls "$app/Contents/MacOS"
+          echo "App : $app"; ls "$app/Contents/MacOS"; plutil -p "$app/Contents/Info.plist" | grep -i "version\|identifier"
           codesign --force --deep --sign - "$app"
           export ELECTRON_ENABLE_LOGGING=1 ELECTRON_ENABLE_STACK_DUMPING=1 PV_LANG=fr PV_LOGFILE=$PWD/pvlog/main.log
           "$app/Contents/MacOS/"* --enable-logging=stderr > out.txt 2>&1 & pid=$!
