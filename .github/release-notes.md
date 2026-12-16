@@ -12,6 +12,11 @@ Version de test avec le **mode Mapping**. Elle s'installe à côté de Point Vid
 **Windows** : dézipper, lancer l'installateur ; si « Windows a protégé votre ordinateur » : « Informations complémentaires », puis « Exécuter quand même ».
 **Mac** : dézipper, glisser l'app dans Applications ; au premier lancement : Réglages Système > Confidentialité et sécurité > « Ouvrir quand même ».
 
+### Correctif bêta 4 / Fix in beta 4
+
+- **Mac Apple Silicon** : la bêta 3 se fermait au lancement (Mac M5). La version Apple Silicon est de nouveau compilée sur un Mac Apple Silicon, et chaque version Mac est démarrée automatiquement avant publication.
+- Aperçu de la régie : son coupé en permanence, plus de bouton de volume.
+
 ### Correctif bêta 3 / Fix in beta 3
 
 - **Mapping : l'écran de la régie est protégé.** Il ne peut plus être choisi comme projecteur ; si un ancien réglage l'utilise, ce projecteur n'est simplement pas affiché, et si les projecteurs entourent l'écran de la régie, le mapping s'affiche en aperçu dans une fenêtre. Plus de fenêtre noire qui bloque la régie.
