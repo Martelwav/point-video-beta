@@ -90,16 +90,12 @@ jobs:
           path: out/*.zip
 
   mac:
-    name: Mac ${{ matrix.label }}
+    # Les deux versions Mac sont construites l'une après l'autre sur une seule machine (Mac Intel) :
+    # les Mac de GitHub sont souvent saturés et un job sur deux n'obtenait pas de machine.
+    name: Mac (Apple Silicon + Intel)
     needs: check
     if: needs.check.outputs.publish == 'true'
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: macos-15-intel,   arch: arm64, label: Apple-Silicon, name: "Apple Silicon" }
-          - { runner: macos-15-intel,   arch: x64,   label: Intel,         name: "Intel" }
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
@@ -107,45 +103,43 @@ jobs:
         with:
           node-version: 22
 
-      # Les Mac Apple Silicon de GitHub sont souvent saturés : la version arm64 est construite sur un Mac Intel
-      # (npm_config_arch fait télécharger le ffmpeg arm64).
-      - name: Dépendances
-        env:
-          npm_config_arch: ${{ matrix.arch }}
-        run: npm install --no-audit --no-fund
-
-      - name: Application
+      - name: Construction, signature ad hoc et zip
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npx electron-builder --mac dir --${{ matrix.arch }} -c.asar=false -c.productName="Point Vidéo Bêta" --publish never
-
-      - name: Signature ad hoc et zip
         run: |
           set -e
           v=$(node -p "require('./package.json').version")
-          app=$(find dist -maxdepth 2 -name "*.app" -type d | head -1)
-          echo "Application : $app"
-          codesign --force --deep --sign - "$app"
-          codesign --verify --deep --strict "$app"
-          echo "Architectures :"; lipo -archs "$app/Contents/MacOS/"* || true
-          ff=$(find "$app" -path "*ffmpeg-static/ffmpeg" -type f | head -1); [ -n "$ff" ] && file "$ff"
-          if [ -n "$ff" ] && ! lipo -archs "$ff" | grep -q "${{ matrix.arch == 'arm64' && 'arm64' || 'x86_64' }}"; then echo "ffmpeg n'est pas pour ${{ matrix.arch }}"; exit 1; fi
-          dir="pkg/Point Video Beta $v - Mac ${{ matrix.name }}"
-          mkdir -p "$dir" out
-          ditto "$app" "$dir/Point Vidéo Bêta.app"
-          cp LISEZMOI.md "$dir/LISEZMOI.txt"
-          cp GUIDE-EN.md "$dir/README.txt"
-          cp LISEZMOI-BETA.md "$dir/BETA - LISEZMOI.txt"
-          cp -R streamdeck/fr "$dir/Icones Stream Deck (FR)"
-          cp -R streamdeck/en "$dir/Stream Deck icons (EN)"
-          mkdir -p "$dir/Companion"
-          cp companion-module/frenchav-pointvideo-*.tgz "$dir/Companion/"
-          cp companion-module/companion/HELP.md "$dir/Companion/LISEZMOI.txt"
-          ditto -c -k --sequesterRsrc --keepParent "$dir" "out/Point-Video-Beta-$v-Mac-${{ matrix.label }}.zip"
+          mkdir -p out
+          for arch in arm64 x64; do
+            if [ "$arch" = arm64 ]; then label=Apple-Silicon; name="Apple Silicon"; want=arm64; else label=Intel; name="Intel"; want=x86_64; fi
+            rm -rf node_modules dist pkg
+            npm_config_arch=$arch npm install --no-audit --no-fund
+            npx electron-builder --mac dir --$arch -c.asar=false -c.productName="Point Vidéo Bêta" --publish never
+            app=$(find dist -maxdepth 2 -name "*.app" -type d | head -1)
+            echo "Application : $app"
+            codesign --force --deep --sign - "$app"
+            codesign --verify --deep --strict "$app"
+            lipo -archs "$app/Contents/MacOS/"* | grep -q "$want"
+            ff=$(find "$app" -path "*ffmpeg-static/ffmpeg" -type f | head -1)
+            if [ -n "$ff" ]; then file "$ff"; lipo -archs "$ff" | grep -q "$want"; fi
+            dir="pkg/Point Video Beta $v - Mac $name"
+            mkdir -p "$dir"
+            ditto "$app" "$dir/Point Vidéo Bêta.app"
+            cp LISEZMOI.md "$dir/LISEZMOI.txt"
+            cp GUIDE-EN.md "$dir/README.txt"
+            cp LISEZMOI-BETA.md "$dir/BETA - LISEZMOI.txt"
+            cp -R streamdeck/fr "$dir/Icones Stream Deck (FR)"
+            cp -R streamdeck/en "$dir/Stream Deck icons (EN)"
+            mkdir -p "$dir/Companion"
+            cp companion-module/frenchav-pointvideo-*.tgz "$dir/Companion/"
+            cp companion-module/companion/HELP.md "$dir/Companion/LISEZMOI.txt"
+            ditto -c -k --sequesterRsrc --keepParent "$dir" "out/Point-Video-Beta-$v-Mac-$label.zip"
+          done
+          ls -la out
 
       - uses: actions/upload-artifact@v4
         with:
-          name: mac-${{ matrix.arch }}
+          name: mac
           path: out/*.zip
 
   release:

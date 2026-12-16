@@ -1252,7 +1252,7 @@ api.onStatus(m => {
       }
       S.mapReason = m.reason;
       break;
-    case 'map-hidden': toast(m.hidden ? T('Fenêtre du mapping masquée (Ctrl+Maj+F12 pour la réafficher)') : T('Fenêtre du mapping réaffichée')); break;
+    case 'map-hidden': toast(m.hidden ? T('Sorties masquées (Ctrl+Maj+F12 pour les réafficher)') : T('Sorties réaffichées')); break;
   }
 });
 
@@ -1624,8 +1624,8 @@ function bgCell(id) {
 /* ====================================================================== */
 /*  Mode live (cadenas)                                                    */
 /* ====================================================================== */
-function setLocked(v) {
-  if (!v && S.locked && !confirm(T('Quitter le mode live et déverrouiller l\'édition ?'))) return;
+function setLocked(v, noAsk) {
+  if (!v && S.locked && !noAsk && !confirm(T('Quitter le mode live et déverrouiller l\'édition ?'))) return;
   S.locked = !!v;
   document.body.classList.toggle('locked', S.locked);
   // Pas de mire à l'antenne en mode live
@@ -1633,7 +1633,14 @@ function setLocked(v) {
   $('lockTxt').textContent = S.locked ? T('Live') : T('Édition');
   $('btnLock').title = S.locked ? T('Mode live actif : cliquer pour déverrouiller (Ctrl+L)') : T('Passer en mode live : verrouille l\'édition (Ctrl+L)');
   $('cueBody').querySelectorAll('tr').forEach(tr => { tr.draggable = !S.locked; });
-  if (S.locked) $('settings').hidden = true;
+  // Passage en live : on ferme toutes les fenêtres de réglage (les réglages en cours sont gardés)
+  if (S.locked) {
+    $('settings').hidden = true;
+    if (!$('mapModal').hidden && window.mapClose) window.mapClose();
+    if (!$('warpModal').hidden) $('warpOk').click();
+    if (!$('fxModal').hidden) $('btnFxClose').click();
+    if (!$('atemModal').hidden) $('btnAtemClose').click();
+  }
 }
 $('btnLock').onclick = () => setLocked(!S.locked);
 
@@ -1660,6 +1667,7 @@ function remoteAction(action, arg) {
       const m = S.outs[focusOutId()];
       if (S.locked || !m || !m.cueId || !(m.duration > 0)) break;
       const t = action === 'seek' ? m.time + Number(arg) : Number(arg) / 100 * m.duration;
+      if (!Number.isFinite(t)) break;
       const tt = Math.max(0, Math.min(m.duration - 0.05, t));
       api.toOutput(null, { type: 'seek', cueId: m.cueId, t: tt });
       peerTell({ type: 'seek', cueId: m.cueId, t: tt });
@@ -1667,11 +1675,13 @@ function remoteAction(action, arg) {
     }
     case 'volume': {
       const v = typeof arg === 'string' && /^[+-]/.test(arg) ? S.master + Number(arg) : Number(arg);
+      if (!Number.isFinite(v)) break;
       const val = Math.max(0, Math.min(100, Math.round(v)));
       $('rngMaster').value = val; $('rngMaster').dispatchEvent(new Event('input'));
       break;
     }
-    case 'live': { const on = arg === 'toggle' ? !S.locked : arg === 'on'; if (on !== S.locked) setLocked(on); break; }
+    // Depuis une télécommande : pas de fenêtre de confirmation (elle bloquerait la régie jusqu'à un clic)
+    case 'live': { const on = arg === 'toggle' ? !S.locked : arg === 'on'; if (on !== S.locked) { setLocked(on, true); toast(on ? T('Mode live activé (télécommande)') : T('Mode live désactivé (télécommande)')); } break; }
     case 'test': if (editable() && (arg === 'toggle' || (arg === 'on') !== S.test)) $('btnTest').click(); break;
     case 'bg': if (editable() && (arg === 'toggle' || (arg === 'on') !== S.bgOn)) $('btnBg').click(); break;
   }
@@ -2108,7 +2118,8 @@ async function setUiMode(mode) {
     if (r.http || Object.keys(r.keys || {}).length || (S.config.osc || {}).enabled || (S.config.midi || {}).enabled) lost.push(T('la télécommande, l\'OSC et le MIDI sont coupés'));
     if (S.cues.some(c => fxActive(c) || (c.crop && (c.crop.l || c.crop.r || c.crop.t || c.crop.b)))) lost.push(T('l\'audio avancé et le cadrage des cues restent appliqués, mais ne sont plus modifiables'));
     if (lost.length && !confirm(T('Passer en mode simple ?\n\n') + lost.map(x => '- ' + x).join('\n') + T('\n\nRien n\'est supprimé : tout revient en repassant en mode avancé.'))) return;
-    $('fxModal').hidden = true; $('atemModal').hidden = true;
+    if (!$('fxModal').hidden) $('btnFxClose').click();
+    if (!$('atemModal').hidden) $('btnAtemClose').click();
   }
   await saveConfig({ uiMode: mode });
   sendRoute(null);
@@ -2623,6 +2634,9 @@ document.addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
 
   if (cmdKey(e) && k === 's') { e.preventDefault(); saveShow(e.shiftKey); return; }
+  // Fenêtre de réglage ouverte : pas d'ouverture de show, de nouveau show ni d'annulation « en aveugle » derrière elle
+  const modalOpen = ['mapModal', 'warpModal', 'settings', 'fxModal', 'atemModal', 'checkModal'].some(id => !$(id).hidden);
+  if (modalOpen && cmdKey(e) && ['o', 'n', 'z', 'y'].includes(k)) { e.preventDefault(); return; }
   if (cmdKey(e) && k === 'o') { e.preventDefault(); openShow(); return; }
   if (cmdKey(e) && k === 'n') { e.preventDefault(); newShow(); return; }
   if (cmdKey(e) && k === 'l') { e.preventDefault(); setLocked(!S.locked); return; }

@@ -20,7 +20,7 @@ Dans **Releases** (à droite) : `Point-Video-Beta-…-Windows.zip`, `…-Mac-App
 5. **Masques** : dessiner des zones à éteindre (clics, puis Entrée).
 6. **Mire** et **Repères** pour caler les projecteurs. Tout est appliqué en direct et enregistré sur ce PC (le mapping dépend de la salle, pas du show).
 
-L'écran où se trouve la fenêtre de régie ne peut pas servir de projecteur (la fenêtre du mapping le recouvrirait). En cas de souci, **Ctrl+Maj+F12** (Cmd+Maj+F12 sur Mac) masque ou réaffiche la fenêtre du mapping.
+L'écran où se trouve la fenêtre de régie ne peut pas servir de projecteur (la fenêtre du mapping le recouvrirait). En cas de souci, **Ctrl+Maj+F12** (Cmd+Maj+F12 sur Mac) masque ou réaffiche toutes les sorties.
 
 La vidéo n'est décodée **qu'une seule fois** et une seule fenêtre couvre tous les projecteurs : ils restent parfaitement synchronisés, même dans les zones de recouvrement.
 

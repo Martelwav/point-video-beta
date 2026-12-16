@@ -28,6 +28,9 @@ let tokenSeq = 0;
 
 const clamp01 = x => Math.max(0, Math.min(1, x));
 const toControl = msg => api.toControl({ ...msg, out: OUT_ID });
+// Contexte WebGL perdu (pilote graphique réinitialisé, mise en veille…) : la sortie est recréée et reprend la lecture
+let gpuLost = false;
+window.addEventListener('webglcontextlost', e => { e.preventDefault(); if (gpuLost) return; gpuLost = true; setTimeout(() => api.gpuLost && api.gpuLost(), 300); }, true);
 
 /* ====================================================================== */
 /*  Audio Web Audio (moteur ffmpeg)                                        */

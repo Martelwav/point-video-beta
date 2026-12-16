@@ -15,7 +15,13 @@ Version de test avec le **mode Mapping**. Elle s'installe à côté de Point Vid
 ### Correctif bêta 3 / Fix in beta 3
 
 - **Mapping : l'écran de la régie est protégé.** Il ne peut plus être choisi comme projecteur ; si un ancien réglage l'utilise, ce projecteur n'est simplement pas affiché, et si les projecteurs entourent l'écran de la régie, le mapping s'affiche en aperçu dans une fenêtre. Plus de fenêtre noire qui bloque la régie.
-- Raccourci de secours **Ctrl+Maj+F12** (Cmd+Maj+F12 sur Mac) : masquer / réafficher la fenêtre du mapping.
+- Raccourci de secours **Ctrl+Maj+F12** (Cmd+Maj+F12 sur Mac) : masquer / réafficher toutes les sorties (mapping compris).
+
+- Plus généralement, aucune sortie ne passe en plein écran sur l'écran de la régie quand d'autres écrans sont branchés, et les sorties se replacent si on déplace la fenêtre de régie d'écran.
+- Passage en live : les fenêtres de réglage ouvertes (mapping, trapèze, audio avancé, ATEM) se ferment en gardant les réglages.
+- Fenêtre de réglage ouverte : Ctrl+O / Ctrl+N / Ctrl+Z / Ctrl+Y sont ignorés (plus d'action « en aveugle » derrière la fenêtre).
+- Télécommande : quitter le mode live depuis Companion / HTTP / OSC n'ouvre plus de fenêtre de confirmation qui bloquait la régie ; valeurs invalides (`/seek/abc`, `/volume/abc`, adresses mal encodées) ignorées sans erreur.
+- Mapping : grille aux coins croisés ou écrasés toujours affichable (plus d'image qui part à l'infini), projecteurs en double sur un même écran corrigés, aperçu du mapping déplaçable, reprise automatique si le pilote graphique se réinitialise.
 
 ### Nouveau dans la bêta 2 / New in beta 2
 

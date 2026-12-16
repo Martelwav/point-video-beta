@@ -13,6 +13,15 @@
     if (Math.abs(den) > 1e-12) { g = (dx3 * dy2 - dx2 * dy3) / den; h = (dx1 * dy3 - dx3 * dy1) / den; }
     const a = p1[0] - p0[0] + g * p1[0], b = p3[0] - p0[0] + h * p3[0], cc = p0[0];
     const d = p1[1] - p0[1] + g * p1[1], e = p3[1] - p0[1] + h * p3[1], f = p0[1];
+    // Coins croisés ou quadrilatère retourné : la perspective n'a plus de sens (division par ~0, image qui part
+    // à l'infini). On passe alors en interpolation simple entre les 4 coins, qui reste toujours affichable.
+    let ok = true;
+    for (let j = 0; j <= 4 && ok; j++) for (let i = 0; i <= 4; i++) if (!(g * i / 4 + h * j / 4 + 1 > 0.05)) { ok = false; break; }
+    if (!ok || ![a, b, cc, d, e, f, g, h].every(Number.isFinite)) {
+      return (s, t) => [
+        (1 - s) * (1 - t) * p0[0] + s * (1 - t) * p1[0] + s * t * p2[0] + (1 - s) * t * p3[0],
+        (1 - s) * (1 - t) * p0[1] + s * (1 - t) * p1[1] + s * t * p2[1] + (1 - s) * t * p3[1]];
+    }
     return (s, t) => { const w = g * s + h * t + 1; return [(a * s + b * t + cc) / w, (d * s + e * t + f) / w]; };
   }
   const cr = (p0, p1, p2, p3, t) => 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);

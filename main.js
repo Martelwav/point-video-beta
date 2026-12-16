@@ -120,6 +120,13 @@ function normMapping(m) {
         .map(p => p.slice(0, 64).map(q => [clampN(q && q[0], -1, 2, 0), clampN(q && q[1], -1, 2, 0)]))
     };
   });
+  // Identifiants et écrans en double (fichier modifié à la main, ancien réglage) : un seul projecteur par écran
+  const ids = new Set(), disps = new Set();
+  for (const o of outs) {
+    if (ids.has(o.id)) o.id = 'ABCDEFGH'.split('').find(c => !ids.has(c) && !outs.some(x => x !== o && x.id === c));
+    ids.add(o.id);
+    if (o.displayId != null) { if (disps.has(String(o.displayId))) o.displayId = null; else disps.add(String(o.displayId)); }
+  }
   if (!outs.length) outs.push(normMapping({ comp, outputs: [{ id: 'A' }] }).outputs[0]);
   return { comp, outputs: outs };
 }
@@ -166,16 +173,24 @@ function placeMapping() {
   if (isMac) win.setSimpleFullScreen(false);
   win.setBounds(lay.bounds);
   win.setAlwaysOnTop(lay.span, 'screen-saver');
+  // Aperçu en fenêtre (aucun projecteur sur un écran) : on peut la déplacer en la faisant glisser
+  win.setMovable(!lay.span);
+  win.webContents.executeJavaScript(`document.documentElement.style.webkitAppRegion = '${lay.span ? 'no-drag' : 'drag'}'; 0`).catch(() => {});
   send(win, 'cmd', { type: 'mapviews', views: lay.views });
   send(win, 'cmd', { type: 'mapping', cfg: config.mapping });
   send(controlWin, 'status', { type: 'map-layout', span: lay.span, covers: lay.covers || [], blocked: lay.blocked || [], reason: lay.reason || null });
 }
-// Secours : Ctrl+Maj+F12 (Cmd+Maj+F12 sur Mac) masque / réaffiche la fenêtre du mapping
+// Secours : Ctrl+Maj+F12 (Cmd+Maj+F12 sur Mac) masque / réaffiche toutes les fenêtres de sortie
+// (mapping compris), par exemple si une sortie recouvre l'écran de la régie.
+let outputsHidden = false;
 function toggleMappingWindow() {
-  const o = outputs.get('map');
-  if (!o || o.win.isDestroyed()) return;
-  if (o.win.isVisible()) o.win.hide(); else { o.win.showInactive(); placeMapping(); }
-  send(controlWin, 'status', { type: 'map-hidden', hidden: !o.win.isVisible() });
+  outputsHidden = !outputsHidden;
+  for (const [id, o] of outputs) {
+    if (o.win.isDestroyed()) continue;
+    if (outputsHidden) o.win.hide(); else { o.win.showInactive(); placeOutput(id); }
+  }
+  if (controlWin && !controlWin.isDestroyed()) { controlWin.show(); controlWin.focus(); }
+  send(controlWin, 'status', { type: 'map-hidden', hidden: outputsHidden });
 }
 ipcMain.on('mapping-live', (_e, m) => {
   // Réglage en direct depuis l'éditeur : appliqué tout de suite, enregistré à la fin
@@ -334,6 +349,8 @@ function stageDisplayId() {
 }
 
 function isFull(cfg, display) {
+  // Jamais de plein écran sur l'écran de la régie quand il y a d'autres écrans : la sortie la recouvrirait
+  if (screen.getAllDisplays().length > 1 && display.id === controlDisplay().id) return false;
   if (cfg.fullscreen !== null && cfg.fullscreen !== undefined) return !!cfg.fullscreen;
   return display.id !== screen.getPrimaryDisplay().id;
 }
@@ -407,6 +424,9 @@ function createOutput(cfg) {
   if (cfg.ndi) setTimeout(() => applyNdi(cfg.id), 1500);
 }
 
+ipcMain.on('output-gpu-lost', e => {
+  for (const [id, o] of outputs) if (!o.win.isDestroyed() && o.win.webContents === e.sender) { recoverOutput(id, 'gpu'); break; }
+});
 function recoverOutput(id, reason) {
   const o = outputs.get(id);
   if (!o) return;
@@ -471,7 +491,7 @@ function createControl() {
       const id = controlDisplay().id;
       if (id === ctlDispId) return;
       ctlDispId = id;
-      if (mappingOn()) placeMapping();
+      for (const oid of outputs.keys()) placeOutput(oid);
       send(controlWin, 'status', { type: 'displays-changed' });
     }, 400);
   });
@@ -941,7 +961,8 @@ const remote = (action, arg) => send(controlWin, 'status', { type: 'remote', act
 // Commandes de télécommande par adresse (HTTP) : /go /pause /stop /cut /next /prev /cue/N /select/N /seek/+5 /seek/-5
 // /seek/pct/50 /volume/80 /volume/up /volume/down /live/on|off|toggle /test/toggle /bg/toggle
 function parseRemote(url) {
-  const p = url.split('/').filter(Boolean).map(decodeURIComponent);
+  const dec = x => { try { return decodeURIComponent(x); } catch { return ''; } };   // %E9 seul, etc. : adresse invalide
+  const p = url.split('/').filter(Boolean).map(dec);
   const n = v => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
   switch (p[0]) {
     case 'go': case 'pause': case 'stop': case 'cut': case 'next': case 'prev': case 'black':

@@ -5,6 +5,7 @@ const { pathToFileURL } = require('url');
 const api = {
   toOutput: (targets, msg) => ipcRenderer.send('to-output', targets, msg),
   toControl: msg => ipcRenderer.send('to-control', msg),
+  gpuLost: () => ipcRenderer.send('output-gpu-lost'),
   toStage: msg => ipcRenderer.send('to-stage', msg),
   peerSend: msg => ipcRenderer.send('peer-send', msg),
   mapLive: m => ipcRenderer.send('mapping-live', m),
