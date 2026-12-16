@@ -1,5 +1,25 @@
 'use strict';
 const { app, BrowserWindow, ipcMain, dialog, screen, session, powerSaveBlocker, globalShortcut, shell } = require('electron');
+// Appli installée : les messages (console, avertissements, erreurs imprévues) vont dans un fichier journal et jamais
+// dans la sortie standard. Lancée depuis le Finder, l'écriture dans la console pouvait faire planter l'appli au
+// démarrage (macOS 26). Journal : ~/Library/Logs/Point Vidéo Bêta/main.log (Mac), %APPDATA%\Point Vidéo Bêta\logs (Windows).
+if (app.isPackaged || process.env.PV_LOGFILE) {
+  const fsx = require('fs'), px = require('path');
+  let file = null;
+  const txt = a => (a instanceof Error ? a.stack || String(a) : typeof a === 'string' ? a : (() => { try { return JSON.stringify(a); } catch { return String(a); } })());
+  const write = (lvl, args) => {
+    try {
+      if (!file) { const dir = process.env.PV_LOGFILE ? px.dirname(process.env.PV_LOGFILE) : app.getPath('logs'); fsx.mkdirSync(dir, { recursive: true }); file = process.env.PV_LOGFILE || px.join(dir, 'main.log'); try { if (fsx.statSync(file).size > 2e6) fsx.renameSync(file, file + '.old'); } catch {} }
+      fsx.appendFileSync(file, `${new Date().toISOString()} ${lvl} ${args.map(txt).join(' ')}\n`);
+    } catch {}
+  };
+  for (const k of ['log', 'info', 'warn', 'error', 'debug', 'trace']) console[k] = (...a) => write(k, a);
+  process.removeAllListeners('warning');
+  process.on('warning', w => write('warning', [w]));
+  process.on('uncaughtException', e => write('uncaught', [e]));
+  process.on('unhandledRejection', e => write('rejection', [e]));
+  write('start', [app.getVersion(), process.platform, process.arch, process.versions.electron]);
+}
 const http = require('http');
 const dgram = require('dgram');
 const os = require('os');

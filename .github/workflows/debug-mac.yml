@@ -1,0 +1,29 @@
+# Diagnostic : démarre Point Vidéo Bêta sur macOS avec les journaux Chromium détaillés
+name: Diagnostic Mac
+on:
+  workflow_dispatch:
+jobs:
+  run:
+    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [ beta, nobeta ]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - name: Variante
+        run: |
+          if [ "${{ matrix.variant }}" = nobeta ]; then node -e "const f='package.json',p=require('./'+f);p.beta=false;require('fs').writeFileSync(f,JSON.stringify(p,null,2))"; fi
+          grep '"beta"' package.json || true
+      - name: Lancement (source)
+        run: |
+          export ELECTRON_ENABLE_LOGGING=1 ELECTRON_ENABLE_STACK_DUMPING=1 PV_LANG=fr
+          ./node_modules/.bin/electron . --enable-logging=stderr --v=1 > out.txt 2>&1 & pid=$!
+          sleep 15
+          if kill -0 $pid 2>/dev/null; then echo "=== TOURNE ==="; kill $pid; else wait $pid; echo "=== ARRÊT code $? ==="; fi
+          grep -v "^\s*$" out.txt | grep -iv "VERBOSE1" | tail -80
+          echo "=== FATAL/CHECK ==="; grep -i "fatal\|check failed\|\bF[0-9]\{4\}\|error" out.txt | head -40
