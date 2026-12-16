@@ -98,7 +98,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-14,         arch: arm64, label: Apple-Silicon, name: "Apple Silicon" }
+          - { runner: macos-15-intel,   arch: arm64, label: Apple-Silicon, name: "Apple Silicon" }
           - { runner: macos-15-intel,   arch: x64,   label: Intel,         name: "Intel" }
     steps:
       - uses: actions/checkout@v4
@@ -107,7 +107,11 @@ jobs:
         with:
           node-version: 22
 
+      # Les Mac Apple Silicon de GitHub sont souvent saturés : la version arm64 est construite sur un Mac Intel
+      # (npm_config_arch fait télécharger le ffmpeg arm64).
       - name: Dépendances
+        env:
+          npm_config_arch: ${{ matrix.arch }}
         run: npm install --no-audit --no-fund
 
       - name: Application
@@ -123,6 +127,9 @@ jobs:
           echo "Application : $app"
           codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict "$app"
+          echo "Architectures :"; lipo -archs "$app/Contents/MacOS/"* || true
+          ff=$(find "$app" -path "*ffmpeg-static/ffmpeg" -type f | head -1); [ -n "$ff" ] && file "$ff"
+          if [ -n "$ff" ] && ! lipo -archs "$ff" | grep -q "${{ matrix.arch == 'arm64' && 'arm64' || 'x86_64' }}"; then echo "ffmpeg n'est pas pour ${{ matrix.arch }}"; exit 1; fi
           dir="pkg/Point Video Beta $v - Mac ${{ matrix.name }}"
           mkdir -p "$dir" out
           ditto "$app" "$dir/Point Vidéo Bêta.app"
